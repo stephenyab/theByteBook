@@ -1,30 +1,30 @@
-# 深入架构原理与实践
+# 深入高可用系统原理与设计
 
 
 ## 这是什么？
 
-这是一本关于架构设计的开源书籍，预计 2024 年 3 月左右出版。目前内容还存在逻辑不清晰、内容组织结构不完整的地方，我将在这期间逐渐完成修正。
+这是一本关于架构设计的开源书籍，已经出版。如果阅读文章发现问题，欢迎在 github 给我提交 PR 或者 issue。
 
-写作规划：
+- 出版书籍名称 **[《深入高可用系统原理与设计》](https://item.jd.com/14531549.html)**，在京东、淘宝搜索书名可购买。
+- 【京东购买】[https://item.jd.com/14531549.html](https://item.jd.com/14531549.html)
 
-- 预计 2024 年 3 月完成 容器技术
-- 预计 2024 年 4 月完成 GitOps
-- 预计 2024 年 5 月全书完成
 
-如果阅读文章发现问题，欢迎在 github 给我提交 PR 或者 issue。
+<div  align="left">
+    <img src="./assets/thebytebook.jpg" width = "500"  align=center />
+</div>
+
 
 ## ⭐️ 为什么要写这个？
 
-这几年互联网基础设施技术出现了很大的更新迭代，比如容器技术（Container、Kubernetes）、服务网格（ServiceMesh）、无服务器（Serverless）、高性能网络（DPDK、XDP） 等等，我对这些技术有一些浅薄的见解和实践，但也远没达到深刻理解的境界，我尝试使用 `费曼学习法` 把这些东西体系化地总结输出。一方面是加深自我的学习认识，另一方面也希望这些输出对其他人有所帮助。
+这几年互联网基础设施技术出现了很大的更新迭代，比如容器技术（Container、Kubernetes）、服务网格（ServiceMesh）、无服务器（Serverless）、高性能网络（DPDK、XDP、RDMA）等等，我对这些技术有一些浅薄的见解和实践，但远没达到深刻理解的境界，我尝试使用 `费曼学习法` 把这些东西体系化地总结输出。一方面加深自我的学习认知，另一方面也希望这些输出对其他人有所帮助。
 
 整个系列的内容主要集中在 `网络`、`集群以及服务治理`、`FinOps` 这三个主题，这也代表着基础架构的几个核心：稳定、效率、成本。
 
-我会持续更新这个仓库的内容，如果想要关注可以点 `star` 。
+~~我会持续更新这个仓库的内容~~，如果想要关注可以点 `star` 。
 
-<div  align="center">
-	<img src="./assets/star-history-20231218.png" width = "460"  align=center />
-	<p><a href="https://github.com/isno/theByteBook">https://github.com/isno/theByteBook</a></p>
-</div>
+
+[![Star History Chart](https://star-history.dera.page/svg?repos=isno/thebytebook&type=Date)](https://star-history.dera.page/#isno/thebytebook&Date)
+<p><a href="https://github.com/isno/theByteBook">https://github.com/isno/theByteBook</a></p>
 
 
 ## 如何阅读

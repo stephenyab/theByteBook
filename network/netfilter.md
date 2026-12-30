@@ -1,68 +1,23 @@
-# 3.2.1 iptables 与 Netfilter
+# 3.3.1 Netfilter 的 5 个钩子
 
-以 Netfilter 为基础的应用很多，其中使用最广泛的无疑要数 Xtables 系列工具，譬如iptables、ebtables、arptables 等。 用过 Linux 系统的开发人员或多或少都使用过 iptables，它常被称为 Linux 系统”自带的防火墙“，然而 iptables 能做的事情已经远超防火墙的范畴，严谨地讲，iptables 的定位应是能够代替 netfilter 多数常规功能的 IP 包过滤工具。
+Netfilter 围绕网络协议栈（主要在网络层）“埋下”了 5 个钩子（也称 hook）[^1]，用来干预 Linux 网络通信。Linux 内核中的其他模块（如 iptables、IPVS 等）向这些钩子注册回调函数。当数据包进入内核协议栈并经过钩子时，回调函数会自动触发，从而对数据包进行处理。
 
-Netfilter 的钩子回调固然强大，但仍要通过程序编码才能使用，并不适合系统管理员日常运维，而设计 iptables 的目的便是以配置的方式实现原本用 Netfilter 编码才能做到的事情。iptables 在用户空间管理数据包处理规则，内核中 Netfilter 根据 iptables 的配置对数据包进行处理，它们的关系如图 3-6 所示。
+这 5 个钩子的名称与含义如下：
 
-<div  align="center">
-	<img src="../assets/iptables.png" width = "320"  align=center />
-	<p>图3-6 iptables 与 Netfilter 的关系</p>
-</div>
+- **PREROUTING**：只要数据包从设备（如网卡）进入协议栈，就会触发该钩子。当我们需要修改数据包的 “Destination IP” 时，会使用到该钩子，即 PREROUTING 钩子主要用于目标网络地址转换（DNAT，Destination NAT）。
+- **FORWARD**：顾名思义，指转发数据包。前面的 PREROUTING 钩子并未经过 IP 路由，不管数据包是不是发往本机的，全部照单全收。如果发现数据包不是发往本机，则会触发 FORWARD 钩子进行处理。此时，本机就相当于一个路由器，作为网络数据包的中转站，FORWARD 钩子的作用就是处理这些被转发的数据包，以此来保护其背后真正的“后端”机器。
+- **INPUT**：如果发现数据包是发往本机的，则会触发本钩子。INPUT 钩子一般用来加工发往本机的数据包，当然也可以做数据过滤，保护本机的安全。
+- **OUTPUT**：数据包送达到应用层处理后，会把结果送回请求端，在经过 IP 路由之前，会触发该钩子。OUTPUT 钩子 一般用于加工本地进程输出的数据包，同时也可以限制本机的访问权限。比如，将发往 www.example.org 的数据包都丢弃掉。
+- **POSTROUTING**：数据包出协议栈之前，都会触发该钩子，无论这个数据包是转发的，还是经过本机进程处理过的。POSTROUTING 钩子 一般用于源网络地址转换（SNAT，Source NAT）。
 
-## 1. iptables 表和链
+这 5 个钩子在网络协议栈的位置如图 3-2 所示。
 
-iptables 包括了“tables（表）”、“chain（链）”和“rules（规则）”三个层面。iptables 使用表来组织规则，如果规则是处理网络地址转换的，那会放到 nat 表，如果是判断是否允许包继续向前，那可能会放到 filter 表。每个表内部规则被进一步组织成链，链由内置的 hook 触发后数据包依次匹配里面的规则。
+:::center
+  ![](../assets/netfilter-hook.svg)<br/>
+  图 3-2 Netfilter 的 5 个钩子
+:::
 
-这几个内置链的功能如下：
 
-- **PREROUTING:** 接收到的包进入协议栈后立即触发此链，在进行任何路由判断（将包发往哪里）之前。
-- **INPUT:** 接收到的包经过路由判断，如果目的是本机，将触发此链。
-- **FORWARD** 接收到的包经过路由判断，如果目的是其他机器，将触发此链。
-- **OUTPUT:** 本机产生的准备发送的包，在进入协议栈后立即触发此链。
-- **POSTROUTING:** 本机产生的准备发送的包或者转发的包，在经过路由判断之后，将触发此链。
+Netfilter 允许在同一钩子上注册多个回调函数，每个回调函数都有明确的优先级，以确保按预定顺序触发。这些回调函数串联起来形成了一个“回调链”（Chained Callbacks）。这种设计使得基于 Netfilter 构建的上层应用大多带有“链”的概念，如稍后将介绍的 iptables。
 
-如图3-7所示，一个目的是本机的数据包依次经过 PREROUTING 链上面的 mangle、nat 表，然后再依次经过 INPUT 链的 mangle、filter、nat 表，最后到达本机某个具体应用。
-
-<div  align="center">
-	<img src="../assets/iptables-chain.png" width = "450"  align=center />
-	<p>图3-7 iptables 中 chain 和 table 关系</p>
-</div>
-
-## 2. iptables 自定义链
-
-iptables 规则允许数据包跳转到其他链继续处理，同时 iptables 也支持创建自定义链，不过自定义链没有注册到 Netfilter hook，所以自定义链只能通过从另一个规则跳转到它。
-
-<div  align="center">
-	<img src="../assets/custom-chain.png" width = "500"  align=center />
-	<p>图3-8 iptables 自定义链</p>
-</div>
-
-自定义链可以看作是对调用它的链的扩展，自定义链结束的时候，可以返回 netfilter hook，也可以再继续跳转到其他自定义链，这种设计使 iptables 具有强大的分支功能，管理员可以组织更大更复杂的网络规则。
-
-kubernetes 中 kube-proxy 组件的 iptables 模式就是利用自定义链模块化地实现了 Service 机制，其架构如图3-9 所示。KUBE-SERVICE 作为整个反向代理的入口链，KUBE-SVC-XXX 为具体某一服务的入口链，KUBE-SEP-XXX 链代表某一个具体的 Pod 地址和端口，即 Endpoint。KUBE-SERVICE 链会根据具体的服务 IP 跳转至具体的 KUBE-SVC-XXX 链，然后 KUBE-SVC-XXX 链再根据一定的负载均衡算法跳转至 Endpoint 链。
-
-<div  align="center">
-	<img src="../assets/k8s-chain.png" width = "450"  align=center />
-	<p>图3-9 kube-porxy 自定义链</p>
-</div>
-
-如下命令，查看 kube-proxy 创建的规则。
-```
-$ iptables -S -t nat
--A PREROUTING -m -comment --comment "kubernetes service portals" -j KUBE-SERVICES
--A OUTPUT -m -comment --comment "kubernetes service portals" -j KUBE-SERVICES
--A POSTROUTING -m -comment --comment "kubernetes postrouting rules " -j KUBE-POSTROUTING
-```
-
-## 3. iptables 性能问题
-
-Kubernetes 中 Kube-Proxy 组件有两种模式：iptables 和 IPVS。不过 iptables 的规则匹配是线性的，匹配的时间复杂度是 O(N)。规则更新是非增量式的，哪怕增加/删除一条规则，也是整体修改 iptables 规则表，当集群内 Service 数量较多，则会有较大的性能问题。而 IPVS 则专门用于高性能负载均衡，实现上使用了更高效的哈希表，时间复杂度为 O(1)，性能与规模无关。
-
-如图3-10所示，当 1000 个服务（10000 个 Pod）以上时，会开始观察到差异。
-
-<div  align="center">
-	<img src="../assets/iptables-vs-ipvs.png" width = "550"  align=center />
-	<p>图3-10 iptables 与 IPVS 的性能差异</p>
-</div>
-
-所以，当 Kubernetes 规模较大时，应避免使用 iptables 模式。
+[^1]: Hook 设计模式在许多软件系统中广泛应用。例如，本书后续将介绍的 eBPF 和 Kubernetes。Kubernetes 通过暴露各种接口（hook），使用户能够根据需求插入自定义代码或逻辑，从而扩展其在编排调度、网络和资源定义等方面的功能。。 

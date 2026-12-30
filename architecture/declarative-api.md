@@ -1,57 +1,66 @@
 # 1.5.5 声明式设计
 
-:::tip 声明式设计
-声明式设计（Declarative）指的是一种软件设计理念和做法：“我们向一个工具描述我们想要让一个事物达到的目标状态，由这个工具自己内部去解决如何令这个事物达到目标状态”。
-:::
+声明式设计是指一种软件设计理念：“我们描述一个事物的目标状态，而非达成目标状态的流程”。至于目标状态如何达成，则由相应的工具在其内部实现。
 
-和声明式设计相对的则是过程式设计（Imperative 或 Procedural），两者的区别是：在声明式模式中，我们描述的是目标状态（Goal State），而在过程式模式中，我们描述的是一系列的动作，这一系列的动作如果被正确的顺利执行，最终结果是这个事物达到了我们期望的目标状态的。
+和声明式设计相对的是命令式设计（又叫过程式设计），两者的区别是：
+1. 命令式设计：命令“机器”如何去做事情（how），这样不管你想要的是什么（what），它都会按照你的命令实现；
+2. 声明式设计：告诉“机器”你想要的是什么（what），让机器想出如何去做（how）。
 
-<div  align="center">
-	<img src="../assets/declarative.svg" width = "400"  align=center />
-	<p>图1-31 命令式与声明式 API 对比</p>
-</div>
+很多常用的编程语言都是命令式。例如，有一批图书的列表，你会编写下面类似的代码来查询列表中名为“深入高可用系统原理与设计”的书籍：
 
-SQL 其实就是一种常见的声明式编程语言，它能够让开发者自己去指定想要的数据是什么，或者说，告诉数据库想要的结果是什么，数据库会帮我们设计获取这个结果集的执行路径，并返回结果集。众所周知，使用 SQL 语言获取数据，要比自行编写处理过程去获取数据容易的多。
+```bash
+function getBooks() {
+  var results = []
+  for( var i=0; i< books.length; i++) {
+    if(books[i].name == "深入高可用系统原理与设计") {
+      results.push(books)
+    }
+  }
+  return results
+}
+```
+命令式语言告诉计算机以特定的顺序执行某些操作，实现最终目标：“查询名为《深入高可用系统原理与设计》的书籍”，必须完全推理整个过程。
 
-```plain
-SELECT * FROM users WHERE gender = boy AND name LIKE 'xiaoming%';
+再来看声明式的查询语言（如 SQL）是如何处理的呢？
+
+使用 SQL，只需要指定所需的数据、结果满足什么条件以及如何转换数据（如排序、分组和聚合），数据库直接返回我们想要的结果。这远比自行编写处理过程去获取数据容易的多。
+```sql
+SELECT * FROM books WHERE author = 'xiaoming' AND name LIKE '深入高可用系统原理与设计%';
 ```
 
-我们来看看相同设计的 YAML，利用它，我们可以告诉 Kubernetes 最终想要的是什么，然后 Kubernetes 会完成目标。
+接下来，再看以声明式设计为核心的 Kubernetes。
 
-例如，在 Kubernetes 中，我们可以直接使用 YAML 文件定义服务的拓扑结构和状态，甚至对所有的程序、软件、系统配置以及在开发、预发布和生产环境中运行的所有内容进行编码，实现一切即代码。 
+下面的 YAML 文件中定义了一个名为 nginx-deployment 的 Deployment 资源。其中 spec 部分**声明**了部署后的具体状态（以 3 个副本的形式运行）。
 
-这样，我们可以在一个新的云环境中，快速启动、进行故障转移或切换到另一家云提供商的环境中。
-
-```plain
-apiVersion: v1
-kind: Pod
+```yaml
+apiVersion: apps/v1
+kind: Deployment
 metadata:
-  name: rss-site
+  name: nginx-deployment
   labels:
-    app: web
+    app: nginx
 spec:
-  containers:
-    - name: front-end
-      image: nginx
-      ports:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.14.2
+        ports:
         - containerPort: 80
-    - name: rss-reader
-      image: nickchase/rss-php-nginx:v1
-      ports:
-        - containerPort: 88
 ```
+该 YAML 文件提交给 Kubernetes 之后，Kubernetes 会创建拥有 3 个副本的 nginx 服务实例，将持续保证我们所期望的状态。
 
-使用声明式，允许您对工作负载（Workload）应用程序、软件、系统配置以及在开发、预发布和生产环境中运行的所有内容进行编码，因此，我们可以在一个新的云环境中，快速启动、进行故障转移或切换到另一家云提供商的环境中
+通过编写 YAML 文件表达我们的需求和意图，资源如何创建、服务如何关联，至于具体怎么实现，我们完全不需要关心，全部甩手给 Kubernetes。
+
+只描述想要什么，中间流程、细节不需关心。工程师们专注于 what，正是我们开发软件真正的目标。
 
 
-声明式 API 使系统更加健壮，在分布式系统中，任何组件都可能随时出现故障。当组件恢复时，需要弄清楚要做什么，使用命令式 API 时，处理起来就很棘手。但是使用声明式 API ，组件只需查看 API 服务器的当前状态，即可确定它需要执行的操作。
-
-声明式设计的好处是：
-
-- **简单** 我们不需要关心任何过程细节。过程是由工具自己内部 figure out 的、内部执行的。
-- **自我描述 （self-documentation）** 因为我们描述的就是希望一个事物变成什么样子，而不是“发育”过程。
-
-声明式作为是一种设计理念，透传出来的是“把方便留给别人，把麻烦留给自己”的哲学。如果我们使用命令式的方式进行开发，虽然在配置上比较灵活，但是带来了更多的工作。
 
 

@@ -1,6 +1,7 @@
 <template>
   <ParentLayout>
     <template #page-content-bottom>
+      
        <div class="page-info">
 
         <div class="star">
@@ -13,9 +14,11 @@
         </div>
       </div>
       <CommentService :darkmode="isDarkMode" class="layout-comment" />
-      <!--<div class="qrcode">
-         <img src="../../assets/qrcode-v2.png" width = "160"  align=center />
-      </div>-->
+       <div class="qrcode">
+         <p>书籍已出版 <a href="https://item.jd.com/14531549.html">【在京东购买】</a> </p>
+        <p><img src="../../assets/jd.jpg" width = "160" /></p>
+      </div>
+
     </template>
   </ParentLayout>
 </template>
@@ -57,10 +60,18 @@
 </script>
 <style lang="scss" scoped>
   .qrcode {
+    text-align: center;
     position: fixed;
-    bottom: 60px;
+    bottom: 40px;
     right: 20px;
-    
+    border:2px solid #444;
+    background: white;
+  }
+
+  @media screen and (max-width: 1024px) {
+      .qrcode {
+        display: none;
+      }
   }
   .qrcode img {
     border-radius: 6px;
@@ -72,16 +83,12 @@
     padding: 0;
   }
   .page-info {
-    display:flex;
+    display: flex;
     justify-content:  space-between;
     margin-top:30px;
     border-bottom: 1px solid #eaecef;
   }
-  .star {
-
-  }
   .last-updated {
-   
     text-align:right;
     font-size: .9em;
     margin-bottom: 10px;

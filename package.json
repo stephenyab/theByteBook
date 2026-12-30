@@ -2,13 +2,14 @@
   "name": "thebyte",
   "version": "1.0.0",
   "main": "index.js",
-  "author": "isno <caxcn@qq.com>",
+  "author": "isno",
   "license": "MIT",
   "scripts": {
     "dev": "vuepress dev .",
     "build": "vuepress build ."
   },
   "devDependencies": {
+    "katex": "^0.16.11",
     "vuepress": "2.0.0-rc.0",
     "vuepress-plugin-comment2": "2.0.0-rc.4",
     "vuepress-plugin-md-enhance": "2.0.0-rc.4",

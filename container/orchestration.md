@@ -1,176 +1,127 @@
-# 7.3 从 Container 到 Pod
+# 7.2 容器技术的原理与演进
 
-容器到底是什么？从字面上，“Container” 这个词很难让人形象地理解其真正含义，容器编排生态中的另外一个词 “Pod” 也是如此。
+字面上，“容器”这一术语往往让人难以直观地理解其真正含义，Kubernetes 中最核心的概念“Pod”也是如此。
 
-仅看一些概念性的解释并不能给我们清晰的认识，甚至会引起误解，例如把容器比作轻量化虚拟机(VM)。
+单纯的几句话解释并不足以帮助读者充分理解这些概念，甚至可能引起误解。例如，业内常将容器与轻量级虚拟机混为一谈。如果容器真的类似虚拟机，那我们应该能够有一种通用的方法，轻松将虚拟机中的应用迁移到容器中。但现实中并不存在这种方法，迁移过程仍然需要大量的改造工作。
 
-:::tip 如果容器类似虚拟机
-那就应该有一种普适的方法把虚拟机里面的应用无缝地迁移到容器中，可是现实世界中并没有这种方法。
-:::
+本节内容将从文件系统隔离的起源出发，逐步讲解容器技术的发展历程，帮助你深入理解 Kubernetes 核心概念 Pod 的设计背景与应用。
 
-为了尽可能深入理解容器，我们从最原始的文件系统隔离讲起。
+## 7.2.1 文件系统隔离
 
-## 文件系统隔离
+容器的起源可以追溯到 1979 年。那个时候，UNIX 系统刚引入 chroot 命令[^1]。
 
-1979 年，Unix 系统引入了一个革命性的技术 -- chroot（chang root）。这个命令允许管理员将进程的根目录锁定在指定的位置，从而可以有效的限制该进程访问的文件系统范围。
+chroot 是“change root”的缩写，它允许管理员将进程的根目录锁定在特定位置，从而限制进程对文件系统的访问范围。chroot 的隔离功能对安全性至关重要。例如，它可以用于创建一个“蜜罐”，用于安全地运行和监控可疑代码或程序。由于它的隔离作用，chroot 环境也被形象地称为“jail”（监狱），从 chroot 逃逸的过程则被称为“越狱”。
 
-chroot 隔离能力对安全性至关重要，比如创建一个隔离环境，用来安全地运行和监控可疑的代码或者程序，因此 chroot 之后的环境也被形象地称为监狱（jail）。
+即便时至今日，chroot 命令仍然活跃于主流的 Linux 系统中。在绝大部分 Linux 系统中，只需简单几步操作，就可以为进程创建一个基本的文件隔离环境：
 
-仅需几步，就能创建一个 chroot 环境。
-
-```
+```bash
 $ mkdir -p new-root/{bin,lib64,root}
 $ cp /bin/bash new-root/bin
 $ cp /lib64/{ld-linux-x86-64.so*,libc.so*,libdl.so.2,libreadline.so*,libtinfo.so*} new-root/lib64
 $ sudo chroot new-root
 ```
+虽然这个隔离环境功能有限，仅提供了 bash 和一些内置函数，但足以说明其作用：运行在 new-root 根目录下的进程，其文件系统与宿主机隔离了。
 
-上面的代码首先创建一个新的根目录（new-root），然后将 Bash shell 以及依赖项复制到 new-root，并运行 chroot 创造一个 jail 。
-
-这个 jail 的用处不大，只有 bash 以及内置的函数，例如 cd、pwd 等。但也足以说明它的作用：运行在此 jail 下的进程的文件系统与宿主机隔离了。
-
-```
+```bash
 bash-4.2# cd bin 
 bash-4.2# pwd
 /bin
 ```
+:::tip 额外知识
 
-:::tip rootfs
-
-除了 /bin 之外，如果我们把程序依赖的 /etc，/proc 等等都打包进去，实际上就得到了一个 rootfs 文件。**由于 rootfs 里打包的不只是应用，而是整个操作系统的文件和目录，也就意味着，应用以及它运行所需要的所有依赖，都被封装在了一起**。
-
-正是由于 rootfs 的存在，容器才有了一个被反复宣传至今的重要特性：一致性。
+除了 /bin 之外，如果我们将程序依赖的 /etc、/proc 等目录一同打包进去，实际上就得到了一个 rootfs 文件。因为 rootfs 包含的不仅是应用，还有整个操作系统的文件和目录，这意味着应用及其所有依赖都被封装在一起，这正是容器被广泛宣传为一致性解决方案的由来。
 :::
 
-我们再运行一个 docker ：
+我们再运行一个 docker 容器，观察两者之间的区别。
 
-```
+```bash
 $ docker run -t -i ubuntu:18.04 /bin/bash
 
 root@028f46a5b7db:/# cd bin
 root@028f46a5b7db:/bin# pwd
 /bin
 ```
-看起来跟 chroot 的操作差不多，也创造了一个隔离的文件系统环境，那这是否意味着 chroot 就是容器了呢？ 绝对不是，**chroot 只是改变了根目录，而非创建了真正的独立隔离、安全的环境**：chroot 后的进程、文件系统、设备等等都没有被隔离。
+虽然 chroot 看起来与容器相似，都是创建与宿主机隔离的文件系统环境，但这并不意味着 chroot 就是容器。
 
-### 文件系统没有被完全隔离
+chroot 只是改变了进程的根目录，并未创建真正独立、安全的隔离环境。在 Linux 系统中，从低层次的资源（如网络、磁盘、内存、处理器）到操作系统控制的高层次资源（如 UNIX 分时、进程 ID、用户 ID、进程间通信），都存在大量非文件暴露的操作入口。
 
-调用 chroot 后，使用相对路径仍然可以引用新根目录之外的文件，对于 chroot 的进一步调用也会覆盖当前的 jail。如下代码，在 jail 之内改变相对路径再创造一个新 jail，这样就从 jail 逃逸了。
+因此，无论是 chroot，还是针对 chroot 安全问题改进后的 pivot_root，都无法实现对资源的完美隔离。
 
-```
-#include <sys/stat.h>
-#include <unistd.h>
-int main(void) {  
-  mkdir(".out", 0755);  
-  chroot(".out");  
-  chdir("../../");  
-  chroot(".");  
-  return execl("/bin/bash", "-i", NULL);
-}
-```
-原本的 jail 之内没有 ls 命令。
-```
-bash-4.2# ls
-bash: ls: command not found
-```
+## 7.2.2 资源全方位隔离
 
-从 jail 逃逸之后，因为根路径被修改了，所以有了 ls 命令。
+chroot 的最初目的是为了实现文件系统的隔离，并非专门为容器设计。
 
-```
-$ ls
-a.out                     logs                 openssl-1.1.1g
-```
+后来，Linux 吸收了 chroot 的设计理念，并在 2.4.19 版本中引入了 Mount 命名空间，使得文件系统挂载可以被隔离开来。随着容器技术的发展，发现进程间通信也需要隔离，因此引入了 IPC（Inter-Process Communication）命名空间。此外，容器还需要一个独立的主机名来在网络中标识自己，这便催生了 UTS（UNIX Time-Sharing）命名空间。有了独立的主机名，自然需要独立的 IP、端口、路由等，因此 Network 命名空间 也随之诞生。
 
-### 进程没有被隔离
+从 Linux 内核 2.6.19 起，逐步引入了 UTS、IPC、PID、Network 和 User 等命名空间功能。到了 3.8 版本，Linux 实现了容器所需的六项最基本的资源隔离机制。
 
-在真实的 Linux 机器上，我们通过 pstree -p 可以看到 PID=1 的是 systemd 进程。
+:::center
+表 7-1 Linux 系统目前支持的八类命名空间（Linux 4.6 版本起，新增了 Cgroup 和 Time 命名空间）
+:::
 
-```
-$ pstree -p
-systemd(1)─┬─acpid(554)
-           ├─agetty(1129)
-```
-
-而进入 Docker 容器时，我们可以看到 Pid = 1 的是我们通过 docker run 指令指定的程序，容器内的 PID=1 的进程和容器外的 PID=1 进程完全是独立的。
-
-```
-$ docker run -t -i ubuntu:18.04 /bin/bash
-root@ca3d02c7ad37:/# ps -ef
-UID        PID  PPID  C STIME TTY          TIME CMD
-root         1     0  0 15:14 pts/0    00:00:00 /bin/bash
-```
-
-再看 chroot 之后的进程号，通过 echo $$ 打印当前 shell 的 PID。
-```
-bash-4.2# echo $$
-15380
-```
-可以看到运行的 /bin/bash 并非是1号进程。chroot 之后的进程并没有和宿主机隔离。我们还可以通过 mount 挂载外部的 /proc ，看到外部进程的情况，甚至杀死监狱之外的进程。
-
-### 设备也没有被隔离
-
-与 mount proc 类似，如果将 sys 进行挂载，也能看到所有的设备，比如网卡：
-
-```
-$ mount -t sysfs sys /sys
-$ ls /sys/class/net
-docker0  eth0  lo
-```
-
-因此，缺少隔离和具备离开监狱的能力，就会导致许多与安全相关的问题。
-
-如何解决这个问题呢？ 这就是要介绍的 Linux 名称空间的能力了。
-
-
-## 使用 Namespace 进行全方位的隔离
-
-Linux namespaces 是由内核直接提供的全局资源封装，针对进程设计的访问隔离机制，使得名称空间内的进程看起来拥有自己的全局资源隔离实例。
-
-早期提出以及使用要追溯到贝尔实验室开发的一个名叫 Plan 9 的分布式操作系统（就是上面提到的设计 chroot 的 unix 系统）。最初的目的是为了实现文件的隔离，并非为了容器而设计。后来 Linux 吸收了这些理念，从 2.4.19 引入了 Mount 名称空间，陆续添加了 UTS、IPC、PID、Network、User 等名称空间，成为集大成者。
-
-表 7-1 Linux 目前支持的八类名称空间
-
-| 名称空间 | 隔离内容 | 内核版本|
+| 命名空间 | 隔离的资源 | 内核版本|
 |:--|:--|:--|
-| Mount| 隔离文件系统挂载点 | 2.4.19 |
+| Mount| 隔离文件系统挂载点，功能大致类似 chroot | 2.4.19 |
 | IPC| 隔离进程间通信，使进程拥有独立消息队列、共享内存和信号量 | 2.6.19|
 | UTS| 隔离主机的 Hostname、Domain names，这样容器就可以拥有独立的主机名和域名，在网络中可以被视作一个独立的节点。 | 2.6.19 |
-| PID| 隔离进程号，对进程 PID 重新编码，不同的名称空间下的进程可以有相同的 PID | 2.6.24 |
+| PID| 隔离进程号，对进程 PID 重新编码，不同命名空间下的进程可以有相同的 PID | 2.6.24 |
 | Network| 隔离网络资源，包括网络设备、协议栈（IPv4、IPv6）、IP 路由表、iptables、套接字（socket）等 | 2.6.29 |
 | User| 隔离用户和用户组 | 3.8 |
-| Cgroup| 使进程拥有一个独立的 cgroup 控制组 | 4.6 |
-| Time| 隔离系统时间 | 5.6 |
+| Cgroup| 使进程拥有一个独立的 cgroup 控制组。cgroup 非常重要，稍后笔者详细介绍。 | 4.6 |
+| Time| 隔离系统时间，Linux 5.6 内核版本起支持进程独立设置系统时间 | 5.6 |
 
-名称空间使用的方式是通过系统调用，我们创建进程通常使用 fork()，但 fork 背后调用的是 clone()，clone 暴露的参数更多，它的函数定义如下。
-```
+在 Linux 中，为进程设置各种命名空间非常简单，只需通过系统调用函数 clone 并指定相应的 flags 参数即可。clone 函数允许创建一个新的进程，并在创建时指定多个资源隔离的选项。clone 函数的声明如下：
+
+```c
 int clone(int (*fn)(void *), void *child_stack,
          int flags, void *arg, ...
          /* pid_t *ptid, struct user_desc *tls, pid_t *ctid */ );
 ```
 
-创建的子进程如果想要 mount 自己的根目录、设置自己的 hostname 以及做其他一些事情，就需要通过 flags 参数指定各类名称空间。
-
-如下代码，创建一个新的子进程。
-
-```
+例如，下面的代码展示了如何通过调用 clone 函数并指定多个 CLONE_NEW 标志来创建一个子进程，该进程将“看到”一个全新的系统环境。所有的资源，包括进程挂载的文件目录、进程 PID、进程间通信资源、网络设备、主机名等，都将与宿主机进行隔离。
+```c
 int flags = CLONE_NEWNS | CLONE_NEWPID | CLONE_NEWIPC | CLONE_NEWNET | CLONE_NEWUTS;
 int pid = clone(main_function, stack_size, flags | SIGCHLD, NULL); 
 ```
 
-新创建的这个进程将会“看到”一个全新的进程空间，在这个进程空间里，它的 PID 是 1，只能看到各自 Mount 名称空间里挂载的目录和文件，只能访问到各自 Network 名称空间里的网络设备。
+## 7.2.3 资源全方位限制
 
-进程的资源视图隔离已经完成，如果再对使用资源进行额度限制，那么就能对进程的运行环境实现一个进乎完美的隔离。这就要用 Linux 内核的第二项技术： Linux Control Cgroup（控制群组）—— 简称 cgroups。
+进程的资源隔离已经完成，如果再对使用资源进行额度限制，就能对进程的运行环境实现“进乎完美”的隔离。这就要用 Linux 内核的第二项技术 —— Linux Control Cgroup（Linux 控制组群，简称 cgroups）。
 
-:::tip cgroups（控制群组）
+cgroups 是 Linux 内核用于隔离、分配并限制进程组使用资源配额的机制。例如，它可以控制进程的 CPU 占用时间、内存大小、磁盘 I/O 速度等。该项目最初由 Google 工程师 Paul Menage 和 Rohit Seth 于 2000 年发起，当时称之为“进程容器”（Process Container）。由于“容器”这一名词在 Linux 内核中有不同含义，为避免混淆，最终将其重命名为 cgroups。
 
-cgroups 是一种内核级别的资源管理机制，可以实现对 Linux 进程或者进程组的资源限制、隔离和统计功能，最早由 Google 工程师 Paul Menage 和 Rohit Seth 在 2006 年发起，在 2008年 合并到 2.6.24 版内核后正式对外发布，这一阶段的 cgroups 被称为第一代 cgroups。
+2008 年，cgroups 被合并到 Linux 内核 2.6.24 版本中，标志着第一代 cgroups 的发布。2016 年 3 月，Linux 内核 4.5 引入了由 Facebook 工程师 Tejun Heo 重写的第二代 cgroups。相比第一代，第二代提供了更加统一的资源控制接口，使得对 CPU、内存、I/O 等资源的限制更加一致。不过，考虑兼容性和稳定性，大多数容器运行时（container runtime）目前仍默认使用第一代 cgroups。
 
-2016年3月发布的 Linux 内核4.5版本中，搭载了由 Facebook 工程师 Tejun Heo 重新编写的 “第二代cgroups”，相较于 v1版本，Facebook 工程师编写的 cgroups 提供了更加统一的资源控制接口，使得对于CPU、内存、I/O等资源的限制更加一致和统一。不过由于兼容性和稳定性原因，目前多数容器运行时默认使用的是 第一代 cgroups。
+在 Linux 系统中，cgroups 通过文件系统向用户暴露其操作接口。这些接口以文件和目录的形式组织在 /sys/fs/cgroup 路径下。
+
+在 Linux 中执行 ls /sys/fs/cgroup 命令，可以看到在该路径下有许多子目录，如 blkio、cpu、memory 等。
+
+```bash
+$ ll /sys/fs/cgroup
+总用量 0
+drwxr-xr-x 2 root root  0 2月  17 2023 blkio
+lrwxrwxrwx 1 root root 11 2月  17 2023 cpu -> cpu,cpuacct
+lrwxrwxrwx 1 root root 11 2月  17 2023 cpuacct -> cpu,cpuacct
+drwxr-xr-x 3 root root  0 2月  17 2023 memory
+...
+```
+在 cgroups 中，每个子目录被称为“控制组子系统”（control group subsystems），它们对应于不同类型的资源限制。每个子系统有多个配置文件，比如内存子系统：
+
+```bash
+$ ls /sys/fs/cgroup/memory
+cgroup.clone_children               memory.memsw.failcnt
+cgroup.event_control                memory.memsw.limit_in_bytes
+cgroup.procs                        memory.memsw.max_usage_in_bytes
+cgroup.sane_behavior                memory.memsw.usage_in_bytes
+```
+这些文件各自用于不同的功能。例如，memory.kmem.limit_in_bytes 用于限制应用程序的总内存使用；memory.stat 用于统计内存使用情况；memory.failcnt 文件报告内存使用达到了 memory.limit_in_bytes 限制值的次数等。
+
+目前，主流的 Linux 系统支持的控制组子系统如表 7-2 所示。
+
+:::center
+表 7-2 cgroups 控制组群子系统
 :::
-
-通过 /sys/fs/cgroup 查看系统支持的被限制的资源种类。
-
-| 控制群组子系统 | 功能|
+| 控制组群子系统 | 功能|
 |:--|:--|
 |blkio | 控制并监控 cgroup 中的任务对块设备(例如磁盘、USB 等) I/O 的存取 |
 | cpu | 控制 cgroups 中进程的 CPU 占用率 |
@@ -183,107 +134,135 @@ cgroups 是一种内核级别的资源管理机制，可以实现对 Linux 进�
 | net_prio | 可以为各个 cgroup 中的应用程序动态配置每个网络接口的流量优先级 |
 |perf_event | 允许使用 perf 工具对 crgoups 中的进程和线程监控|
 
-cgroups 的 API 通过内核文件系统操作接口（cgroupfs）暴露，用户态的程序可以通过操作这些文件实现资源管理。如下代码所示，创建控制组目录（$hostname），以及往各个子系统配置文件写入资源管理配置。
+Linux cgroups 的设计简洁易用。在 Docker 等容器系统中，只需为每个容器在每个子系统下创建一个控制组（通过创建目录），然后在容器进程启动后，将进程的 PID 写入相应子系统的 tasks 文件。
 
-```
+如下面的代码所示，我们创建了一个内存控制组子系统（目录名为 $hostname），并将 PID 为 3892 的进程的内存限制为 1 GB，同时限制其 CPU 使用时间为 1/4。
+
+```bash
 /sys/fs/cgroup/memory/$hostname/memory.limit_in_bytes=1GB // 容器进程及其子进程使用的总内存不超过 1GB
-/sys/fs/cgroup/cpu/$hostname/cpu.shares=256 // CPU 总 slice 是 1024，因此限制进程最多只能占用 1/4 CPU 时间
+/sys/fs/cgroup/cpu/$hostname/cpu.shares=256 // CPU 时间总数为 1024，设置 256 后，限制进程最多只能占用 1/4 CPU 时间
 
 echo 3892 > /sys/fs/cgroup/cpu/$hostname/tasks 
 ```
 
-最后则是将进程 PID 写入 tasks 文件里，配置生效。
+值得补充的是，cgroups 在资源限制方面仍有不完善之处。例如，/proc 文件系统记录了进程对 CPU、内存等资源的占用情况，这些数据是 top 命令查看系统信息的主要来源。然而，/proc 文件系统并未关联 cgroups 对进程的限制。因此，当在容器内部执行 top 命令时，显示的是宿主机的资源占用状态，而不是容器内的状态。为了解决这个问题，业内通常采用 LXCFS（LXC 用的 FUSE 文件系统）技术，维护一套专门用于容器的 /proc 文件系统，从而准确反映容器内的资源使用情况。
 
-至此，相信读者们也一定理解容器是什么，容器不是轻量化的虚拟机，也没有创造出真正的沙盒（容器之间共享系统内核，这也是为什么又出现了 kata、gVisor 等内核隔离的沙盒容器），只是使用了名称空间、cgroups 等技术进行资源隔离、限制以及拥有独立 rootfs 的特殊进程。
+至此，相信读者已经理解容器的概念。容器并不是轻量化的虚拟机，也不是一个完全的沙盒（容器共享宿主机内核，实现的是一种“软隔离”）。本质上，容器是通过命名空间、cgroups 等技术实现资源隔离和限制，并拥有独立根目录（rootfs）的特殊进程。
 
-## 设计容器协作的方式
 
-既然容器是个特殊的进程，那联想到真正的操作系统内大部分的进程也并非独自运行，而是以进程组有原则的组织在一起，共同协作完成某项工作。
+## 7.2.4 设计容器协作的方式
 
-登录到一台 Linux 机器，展示当前系统中正在运行的进程树状结构，执行如下命令：
+既然容器是个特殊的进程，那联想到真正的操作系统内大部分进程也并非独自运行，而是以进程组的形式被有序地组织和协作，完成特定任务。
 
-```
+例如，登录到 Linux 机器后，执行 pstree -g 命令可以查看当前系统中的进程树状结构。
+
+```bash
 $ pstree -g
     |-rsyslogd(1089)-+-{in:imklog}(1089)
     |  |-{in:imuxsock) S 1(1089)
     | `-{rs:main Q:Reg}(1089)
 ```
-如上，是 Linux 系统中负责处理日志的 rsyslogd 程序。可见 rsyslogd 的主程序 main 以及它要用到的内核日志模块 imklog 等同属 1089 进程组。这些进程相互协作，共享 rsyslogd 程序的资源，共同完成 rsyslogd 程序的职责。
+如命令输出所示，rsyslogd 程序的进程树结构展示了其主程序 main 和内核日志模块 imklog 都属于进程组 1089。它们共享资源，共同完成 rsyslogd 的任务。对于操作系统而言，这种进程组管理更加方便。比如，Linux 操作系统可以通过向一个进程组发送信号（如 SIGKILL），使该进程组中的所有进程同时终止运行。
 
-对操作系统而言进程组更方便管理。Linux 操作系统只需将信号（如 SIGKILL）发给一个进程组，该进程组中的所有进程就都会收到这个信号而终止运行。
+现在，假设我们要将上述进程用容器改造，该如何设计呢？如果使用 Docker，通常会想到在容器内运行两个进程：
+- rsyslogd 负责业务逻辑；
+- imklog 处理日志。
 
-那么，现在思考一个问题：如果把上面的进程用容器改造跑起来，该如何设计？
+但这种设计会遇到一个问题：容器中的 PID=1 进程应该是谁？在 Linux 系统中，PID 为 1 的进程是 init，它作为所有其他进程的祖先进程，负责监控进程状态，并处理孤儿进程。因此，容器中的第一个进程也需要具备类似的功能，能够处理 SIGTERM、SIGINT 等信号，优雅地终止容器内的其他进程。
 
-如果是使用 Docker，自然会想到启动一个 Docker 容器，里面运行两个进程：rsyslogd 执行业务、imklog 处理业务日志。可是这样设计会有一个问题：**容器里面 PID=1 的进程该是谁**？这个问题的核心在于 **Docker 容器的设计本身是一种“单进程”模型**，Docker 只能通过监视 PID 为 1 的进程的运行状态来判断容器的工作状态是否正常。
+Docker 的设计核心在于采用的是“单进程”模型。Docker 通过监控 PID 为 1 的进程的状态来判断容器的健康状态（在 Dockerfile 中用 ENTRYPOINT 指定启动的进程）。如果确实需要在一个 Docker 容器中运行多个进程，首个启动的进程应该具备资源监控和管理能力，例如，使用专为容器开发的 tinit 程序。
 
-如果容器想要实现类似操作系统进程组那般互相协作，容器下一步的演进就是要找到与“进程组”相对应的概念，这是实现容器从隔离到协作的第一步。
+虽然通过 Docker 可以勉强实现容器内运行多个进程，但进程间的协作远不止于资源回收那么简单。要让容器像操作系统中的进程组一样进行协作，下一步的演进是找到类似“进程组”的概念。这是实现容器从“隔离”到“协作”的第一步。
 
-## 超亲密容器组
+## 7.2.5 超亲密容器组 Pod
 
-Kubernetes 中这个设计叫做 Pod，Pod 是一组紧密关联的容器集合，它们共享 IPC、Network、UTS 等名称空间，是 Kubernetes 调度的基本单位。
+在 Kubernetes 中，与“进程组”对应的设计概念是 Pod。Pod 是一组紧密关联的容器集合，它们共享 IPC、Network 和 UTS 等命名空间，是 Kubernetes 管理的最基本单位。
 
-容器之间原本是被 Linux Namespace 和 cgroups 隔开的，Pod 第一个要解决的问题是怎么去打破这个隔离，让 Pod 内的容器可以像进程组一样天然的共享资源和数据。
+容器之间原本通过命名空间和 cgroups 进行隔离，Pod 的设计目标是打破这种隔离，使 Pod 内的容器能够像进程组一样共享资源和数据。为实现这一点，Kubernetes 引入了一个特殊容器 —— Infra Container。
 
-Kubernetes 中使用了一个特殊的容器（Infra Container）解决这个了问题。Infra Container 是整个 Pod 中第一个启动的容器，只有几百 KB 大小，它负责申请容器组的 UTS、IPC、网络等名称空间，Pod 内其他容器通过 setns（Linux 系统调用，把进程加入到某个名称空间中）方式共享 Infra Container 容器的命名空间。
+Infra Container 是 Pod 内第一个启动的容器，体积非常小（约 300 KB）。它主要负责为 Pod 内的容器申请共享的 UTS、IPC 和网络等命名空间。Pod 内的其他容器通过 setns（Linux 系统调用，用于将进程加入指定命名空间）来共享 Infra Container 的命名空间。此外，Infra Container 也可以作为 init 进程，管理子进程和回收资源。
 
 :::tip 额外知识
-Infra Container 启动之后，永远处于 Pause 状态，所以也常被称为“pause 容器”。
-默认情况下 infra 镜像的地址为 k8s.grc.io/pause.3.5，很多时候我们部署应用一直处于 Pending状态 ，大部分原因就是这个镜像地址在国内无法访问造成。
+Infra Container 启动后，执行一个永远循环的 pause() 方法，因此又被称为“pause 容器”。
 :::
 
-<div  align="center">
-  <img src="../assets/infra-container.svg" width = "350"  align=center />
-  <p>图 Kubernetes 架构</p>
-</div>
+:::center
+  ![](../assets/infra-container.svg) <br/>
+  图 7-4 Pod 内的容器通过 Infra Container 共享网络命名空间
+:::
 
-此时，同一 Pod 内的容器共享以下名称空间：
+通过 Infra Container，Pod 内的容器可以共享 UTS、Network、IPC 和 Time 命名空间。不过，PID 命名空间和文件系统命名空间默认依然是隔离的，原因如下：
 
-- **UTS 名称空间**：所有容器都有相同的主机名和域名。
-- **网络名称空间**：所有容器都共享一样的网卡、网络栈、IP 地址等。同一个 Pod 中不同容器占用的端口不能冲突（这也是 Kubernetes 中 endpoint 的由来）。
-- **IPC 名称空间**：所有容器都可以通过信号量或者 POSIX 共享内存等方式通信。
-- **时间名称空间**：所有容器都共享相同的系统时间。
+- **文件系统隔离**：容器需要独立的文件系统，以避免冲突。如果容器之间需要共享文件，Kubernetes 提供了 Volume 支持（将在本章 7.5 节中介绍）；
+- **PID 隔离**：PID 命名空间隔离是为了避免某些容器进程没有 PID=1 的问题，这可能导致容器启动失败（例如，使用 systemd 的容器）。
 
-不过 PID 名称空间和文件名称空间默认还是隔离的，这是因为容器之间也需要相互独立的文件系统以避免冲突。如果容器之间想要想要实现文件共享，使用共享存储卷即可，这也是 Kubernetes Volume 的由来。
+如果需要共享 PID 命名空间，可以在 Pod 声明中设置 shareProcessNamespace: true。Pod 的 YAML 配置如下所示：
 
-PID 的隔离令每个容器都有独立的进程 ID 编号，如果要共享 PID 名称空间，需要设置 PodSpec 中的 ShareProcessNamespace 为 true，如下所示。
-```
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: example-pod
 spec:
   shareProcessNamespace: true
+  containers:
+    - name: container1
+      image: myimage1
+    ...
 ```
 
-## Pod 是原子调度单位
+在共享 PID 命名空间的 Pod 中，Infra Container 将承担 PID=1 进程的职责，负责处理信号和回收子进程资源等操作。
 
-Pod 承担的另外一个重要职责是 - 作为调度的原子单位。
+## 7.2.6 Pod 是 Kubernetes 的基本单位
 
-协同调度是非常麻烦的事情。举个例子说明，假如有两个亲和性容器：
-- 第一个容器 Nginx（资源需求 1G 内存） 接收请求，并将请求写入日志文件。
-- 第二个容器 LogCollector（资源需求 0.5 G 内存），它会把 Nginx 容器写的日志文件转发到后端的 ElasticSearch 中。
+解决了容器的资源隔离、限制以及容器间协作问题，Kubernetes 的功能开始围绕容器和 Pod 不断向实际应用的场景扩展。
 
-当前集群环境的可用资源是这样一个情况：Node1 1.25G 内存，Node2 2G 内存。
+由于一个 Pod 不会仅有一个实例，Kubernetes 引入了更高层次的抽象来管理多个 Pod 实例。例如：
+- **Deployment**：用于管理无状态应用，支持滚动更新和扩缩容；
+- **StatefulSet**：用于管理有状态应用，确保 Pods 的顺序和持久性；
+- **DaemonSet**：确保每个节点上运行一个 Pod，常用于集群管理或监控；
+- **ReplicaSet**：确保指定数量的 Pod 副本处于运行状态；
+- **Job/CronJob**：管理一次性任务或定期任务。
 
-假如现在没有 Pod 概念，就只有两个亲密协同的容器，它们需要运行在一台机器上。如果调度器先把 Nginx 调度到了 Node1 上面，LogCollector 实际上是没办法调度到 Node1 上的，因为资源不够，这一轮的调度失败，需要重新再发起调度。假如有几十台 Node，数百个、数千个容器，要避免系统因为外部流量压力、代码缺陷、软件更新等等原因出现的中断，那么编排系统该如何高效的运作呢？
+鉴于 Pod 的 IP 地址是动态分配的，Kubernetes 引入了 Service 来提供稳定的网络访问入口并实现负载均衡。此外，Ingress 作为反向代理，根据定义的规则将流量路由至后端的 Service 或 Pod，从而实现基于域名或路径的细粒度路由和更复杂的流量管理。围绕 Pod 的设计不断衍生，最终绘制出图 7-5 所示的 Kubernetes 核心功能全景图。
 
-有两个比较典型的方案：
+:::center
+  ![](../assets/pod.svg)<br/>
+  图 7-5 Kubernetes 核心功能全景图
+:::
 
-- 前面提到的 Mesos 系统中，它会先做资源囤积（resource hoarding），当所有设置了亲和性约束的任务都达到时，才开始统一调度，这是一个非常典型的成组调度的解法。这样也会带来新的问题，调度效率会损失，互相等待还有可能产生死锁。
-- 另一个做法是 Google Omega 系统中的做法，他们在论文《Omega: Flexible, Scalable Schedulers for Large Compute Clusters》[^1] 中介绍了如何使用通过乐观并发（Optimistic Concurrency）、冲突回滚的方式做到高效率，但方案无疑非常复杂。
+## 7.2.7 Pod 是调度的原子单元
 
-将运行资源的需求声明定义在 Pod 上，直接以 Pod 为最小的原子单位来实现调度的话，Pod 与 Pod 之间也不存在什么超亲密关系（非亲密关系的容器在不同的 Pod 内，通过网络联系），复杂的协同调度设计在 Kubernetes 中直接消失了。
+Pod 还承担着作为调度单元的关键职责。
 
-## 容器的设计模式 Sidecar
+调度（特别是协同调度）是非常麻烦的事情。举个例子，假设有两个具有亲和性的容器：
+- Nginx（资源需求：1GB 内存），负责接收请求并将其写入主机的日志文件；
+- LogCollector（资源需求：0.5GB 内存），负责读取日志并将其转发到 Elasticsearch 集群。
 
-通过组合两个不同角色的容器，共享资源，统一调度编排，像这样的一个概念，在 Kubernetes 里面就是一个非常经典的容器设计模式，叫做：“Sidecar（边车）”。
+假设当前集群的资源情况如下：
 
-观察下面的这辆车，它有三个轮子。其中左边多出来的轮子和座位，就叫做边车。它是可拆卸的，加上之后，就可以带人兜风了。
-<div  align="center">
-  <img src="../assets/sidecar.png" width = "500"  align=center />
-  <p>边车模式的形象示例</p>
-</div>
+- Node1：1.25G 可用内存；
+- Node2：2G 可用内存。
 
-容器设计中的 Sidecar 其实在 Pod 里面定义一些专门的容器，这些容器通过提供额外的服务或功能（如日志记录、监控、安全性或数据同步）来增强或扩展主应用容器的功能， 而无需直接修改主应用代码
+如果这两个容器必须协作并在同一台机器上运行，调度器可能会将 Nginx 调度到 Node1。然而，Node1 上只有 1.25GB 内存，而 Nginx 占用了 1GB，导致 LogCollector 无法在该节点上运行，从而阻塞了调度。尽管重新调度可以解决这个问题，但如果需要协调数以万计的容器呢？以下是两种典型的解决方案：
 
-比如我们前面举的例子，LogCollector 就是 sidecar。
+- **成组调度**：集群等到足够的资源满足容器需求后，统一调度。这种方法可能导致调度效率降低、资源利用不足，并可能出现互相等待而导致死锁的问题；
+- **提高单个调度效率**：
+通过提升单任务调度效率解决。像 Google 的 Omega 系统采用了基于共享状态的乐观绑定（Optimistic Binding）来优化大规模调度效率。但这种方案实现起来较为复杂，笔者将在第 7.7.3 节“调度器及扩展设计”中详细探讨。
 
-在 ServiceMesh 章节中，读者将会深入理解 Sidecar 的作用。
+在 Pod 上直接声明资源需求，并以 Pod 作为原子单元来实现调度，Pod 与 Pod 之间不存在超亲密的关系，如果有关系，就通过网络通信实现关联。复杂的协同调度问题在 Kubernetes 中直接消失了！
 
-[^1]: 参见 https://static.googleusercontent.com/media/research.google.com/zh-CN//pubs/archive/41684.pdf
+## 7.2.8 容器边车模式
+
+组合多种不同角色的容器，共享资源并统一调度编排，在 Kubernetes 中是一种经典的容器设计模式 —— 边车（Sidecar）模式。
+
+如图 7-6 所示，在边车模式下，一个主容器（负责业务逻辑处理）与一个或多个边车容器共同运行在同一个 Pod 内。边车容器负责处理非业务逻辑的任务，如日志记录、监控、安全保障或数据同步。边车容器将这些职能从主业务容器中分离，使得开发更加高内聚、低耦合的软件变得更加容易。
+
+:::center
+  ![](../assets/sidecar.svg)<br/>
+  图 7-6 容器 Sidecar 设计模式
+:::
+
+在本书第 8 章《服务网格技术》中，笔者将以代理型边车为例，进一步阐述这种设计模式的优点。
+
+[^1]: 在 2000 年，Linux 内核 2.3 版本引入 pivot_root 技术来实现更安全的文件隔离。现如今的容器技术 LXC、Docker 等等都是使用 pivot_root 来实现文件隔离的。

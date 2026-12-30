@@ -1,37 +1,55 @@
-# 9.2.1 聚合度量
+# 9.3.1 指标的处理
 
-作为传统监控和告警领域的代名词，Metrics 最广为人知，也被各类可观测系统支持的最丰富。Metrics 一般是用来计算 Events 发生数量的数据集，例如服务 QPS、API 响应延迟、某个接口的失败数等。它们大部分都是以数字化指标出现，特征是可聚合性，在数据的处理上，Metrics 可以是实时的，也可能是区间范围的，是跟随着时间变化的时序数据。既能做常见的监控告警，也可以用来做趋势分析。
+提到指标，就不得不提 Prometheus 系统。Prometheus 是继 Kubernetes 之后，云原生计算基金会（CNCF）的第二个正式项目。该项目发展至今，已成为云原生系统中处理指标监控的事实标准。
 
+:::tip 额外知识
+有趣的是，像 Kubernetes 一样，Prometheus 也源自 Google 的 Borg 体系，其原型是与 Borg 同期诞生的内部监控系统 BorgMon。Prometheus 的发起原因与 Kubernetes 类似，都是希望以更好的方式将 Google 内部系统的设计理念传递给外部开发者。
+:::
 
-由于目前并没有 Metrics 采集的标准 API，所以不同的监控系统在收集 Metrics 数据时采取的手段也可能不一样，但大部分无非都是通过 PUSH 到中心 Collector 方式采集 Metrics（比如各种 Agent 采集器，Telegraf 等）； 又或者是中心 Collector 通过 PULL 的方式去主动获取 Metrics（比如 Prometheus）。
+作为监控系统，Prometheus 的基本原理如图 9-3 所示，通过 pull（拉取）方式收集被监控对象的指标数据，并将其存储在 TSDB（时序数据库）中。其他组件（如 Grafana 和 Alertmanager）配合这一机制，实现指标数据可视化和预警功能。
+:::center
+  ![](../assets/prometheus-arch.png)<br/>
+  图 9-3 Prometheus 的工作原理
+:::
 
+## 1. 定义指标的类型
 
-对于一个监控系统而言，核心要解决的问题其实就三个：
+为便于理解和使用不同类型的指标，Prometheus 定义了四种指标类型：
 
-- 监控指标用什么形式表示
-- 怎么收集和存储指标
-- 怎么利用指标生成报表
+- **计数器**（Counter）：一种只增不减的指标类型，用于记录特定事件的发生次数。常用于统计请求次数、任务完成数量、错误发生次数等。在监控 Web 服务器时，可以使用 Counter 来记录 HTTP 请求的总数，通过观察这个指标的增长趋势，能了解系统的负载情况；
+- **仪表盘**（Gauge）：一种可以任意变化的指标，用于表示某个时刻的瞬时值。常用于监控系统的当前状态，如内存使用量、CPU 利用率、当前在线用户数等；
+- **直方图**（Histogram）：用于统计数据在不同区间的分布情况。它会将数据划分到多个预定义的桶（bucket）中，记录每个桶内数据的数量。常用于分析请求延迟、响应时间、数据大小等分布情况。比如监控服务响应时间时，Histogram 可以将响应时间划分到不同的桶中，如 0-100ms、100-200ms 等，通过观察各个桶中的数据分布，能快速定位响应时间的集中区间和异常情况；
+- **摘要**（Summary）：和直方图类似，摘要也是用于统计数据的分布情况，但与直方图不同的是，Summary 不能提供数据在各个具体区间的详细分布情况，更侧重于单一实例（例如单个服务实例）的数据进行计算。
 
-Prometheus 最初的定位是一个监控和报警系统。
+:::center
+  ![](../assets/four-metrics-type.png)<br/>
+  图 9-4 Prometheus 的四种指标类型
+:::
 
-<div  align="center">
-	<img src="../assets/prometheus-alert.png" width = "500"  align=center />
-</div>
+## 2. 使用 Exporter 收集指标
 
-为了实现这个功能，需要实现几个独立的子功能。检测指标、收集指标、存储指标、查询指标、警报指标。每个子功能独立实现，通过搭积木的方式，就可以形成一个功能强大的监控告警系统。
+收集指标看似简单，但实际上复杂得多：首先，应用程序、操作系统和硬件设备的指标获取方式各不相同；其次，它们通常不会以 Prometheus 格式直接暴露。例如：
 
-<div  align="center">
-	<img src="../assets/prometheus-arch.png" width = "500"  align=center />
-</div>
+- Linux 的许多指标信息存储在 /proc 目录下，如 /proc/meminfo 提供内存信息，/proc/stat 提供 CPU 信息；
+- Redis 的监控数据通过执行 INFO 命令获取；
+- 路由器等硬件设备的监控数据通常通过 SNMP 协议获取。
 
-Prometheus 的架构设计中，Prometheus Server 主要任务负责数据的收集，存储并且对外提供数据查询支持，并不直接服务监控特定的目标。因此为了能够能够监控到某些东西，如主机的CPU使用率，我们需要使用到 Exporter。Prometheus 周期性的从Exporter（Exporter 实例称 target ）暴露的 HTTP 服务地址（通常是/metrics）拉取监控样本数据。
+为了解决上述问题，Prometheus 设计了 Exporter 作为监控系统与被监控目标之间的“中介”，负责将不同来源的监控数据转换为 Prometheus 支持的格式。
 
-<div  align="center">
-	<img src="../assets/prometheus-exporter.png" width = "500"  align=center />
-</div>
+Exporter 可以作为独立服务运行，也可以与应用程序共享同一进程，只需集成 Prometheus 客户端库即可。Exporter 通过 HTTP 协议返回符合 Prometheus 格式的文本数据，Prometheus 服务端会定期拉取这些数据。以下是一个 Exporter 示例，它返回名为 http_request_total 的 Counter 类型指标。
 
-从上面的描述中可以看出 Exporter 可以是一个相对开放的概念，其可以是一个独立运行的程序独立于监控目标以外，也可以是直接内置在监控目标中。只要能够向 Prometheus 提供标准格式的监控样本数据即可。得益于 Prometheus 的良好社区生态，现在已经有大量各种用途的 Exporter，涵盖了从基础设施、中间件以及网络等各个方面，让 Prometheus 的监控范围几乎能涵盖所有用户所关心的目标。
+```bash
+$ curl http://127.0.0.1:8080/metrics | grep http_request_total
+# HELP http_request_total The total number of processed http requests
+# TYPE http_request_total counter // 指标类型 类型为 Counter
+http_request_total 5
+```
 
+得益于 Prometheus 良好的社区生态，现在已有大量用于不同场景的 Exporter，涵盖了基础设施、中间件和网络等各个领域。如表 9-1 所示，这些 Exporter 扩展了 Prometheus 的监控范围，几乎覆盖了用户关心的所有监控目标。
+
+:::center
+表 9-1 常用的 Exporter
+:::
 
 | 范围 | 常用 Exporter |
 |:--|:--|
@@ -39,77 +57,75 @@ Prometheus 的架构设计中，Prometheus Server 主要任务负责数据的收
  | 硬件 | Apcupsd Exporter、IoT Edison Exporter、IPMI Exporter、Node Exporter 等 | 
  | 消息队列 |  Beanstalkd Exporter、Kafka Exporter、NSQ Exporter、RabbitMQ Exporter 等 |
  | 存储 | Ceph Exporter、Gluster Exporter、HDFS Exporter、ScaleIO Exporter 等 | 
- | HTTP服务 | Apache Exporter、HAProxy Exporter、Nginx Exporter 等 |
- | API服务 | AWS ECS Exporter、Docker Cloud Exporter、Docker Hub Exporter、GitHub Exporter 等 | 
+ | HTTP 服务 | Apache Exporter、HAProxy Exporter、Nginx Exporter 等 |
+ | API 服务 | AWS ECS Exporter、Docker Cloud Exporter、Docker Hub Exporter、GitHub Exporter 等 | 
  | 日志 | Fluentd Exporter、Grok Exporter 等 | 
  | 监控系统 |  Collectd Exporter、Graphite Exporter、InfluxDB Exporter、Nagios Exporter、SNMP Exporter 等 |
  | 其它 | Blockbox Exporter、JIRA Exporter、Jenkins Exporter、Confluence Exporter 等|
 
+## 3. 使用时序数据库存储指标
 
-Prometheus 的数据是典型的时序数据，Prometheus 本身会将。要注意的是，本地存储不可复制，无法构建集群，如果本地磁盘或节点出现故障，存储将无法扩展和建议。因此，一般只能把本地存储视为近期数据的短暂滑动窗口。
+存储数据本来是一项常规操作，但当面对存储指标类型的场景来说，必须换一种思路应对。
 
-Prometheus 的作者及社区核心开发者都秉承一个理念：Prometheus 只聚焦核心的功能，扩展性的功能留给社区解决，所以 Prometheus 自诞生至今都是单实例不可扩展的。
+举一个例子，假设你负责管理一个小型集群，该集群有 10 个节点，运行着 30 个微服务系统。每个节点需要采集 CPU、内存、磁盘和网络等资源使用情况，而每个服务则需要采集业务相关和中间件相关的指标。假设这些加起来一共有 20 个指标，且按每 5 秒采集一次。那么，一天的数据规模将是：
 
+```
+10（节点）* 30（服务）* 20 (指标) * (86400/5) （秒） = 103,680,000（记录）
+```
 
-尽管单实例的 Prometheus 已经足够强大，但还是存在部分需求是其无法满足的，如跨集群聚合、更长时间的存储等。为了扩展 Prometheus，社区给出了多种方案。
+对于一个仅有 10 个节点的小规模业务来说，`7*24` 小时不间断生成的数据可能超过上亿条记录，占用 TB 级别的存储空间。虽然传统数据库也可以处理时序数据，但它们并未充分利用时序数据的特点。因此，使用这些数据库往往需要不断增加计算和存储资源，导致系统的运维成本急剧上升。
 
-2017 年，Prometheus 加⼊ Remote Read/Write API，自此之后社区涌现出大量长期存储的方案，如 Thanos、Grafana Cortex/Mimir、VictoriaMetrics、Wavefront、Splunk、Sysdig、SignalFx、InfluxDB、Graphite 等。
+通过下面的例子，我们来分析指标数据的特征。可以发现，指标数据是纯数字型的、具有时间属性、旨在揭示某些事件的趋势和规律，它们不涉及关系嵌套、主键/外键，也不需要考虑事务处理。
 
-## Metrics 类型
+```json
+  {
+    "metric": "http_requests_total",  // 指标名称，表示 HTTP 请求的总数
+    "labels": {                       // 标签，用于描述该指标的不同维度
+      "method": "GET",                // HTTP 请求方法
+      "handler": "/api/v1/users",     // 请求的处理端点
+      "status": "200",                // HTTP 响应状态码
+    },
+    "value": 1458,                    // 该维度下的请求数量
+  },
+```
+针对时序数据特点，业界已发展出专门优化的数据库类型 —— 时序数据库（Time-Series Database，简称 TSDB）。与常规数据库（如关系型数据库或 NoSQL 数据库）相比，时序数据库在设计和用途上存在显著差异，比如：
 
-- 计数（counter）：一个只能增加或重置的度量值（即该值只能比之前多）
-
-Prometheus 最早由 SoundCloud 开发，后来捐赠到开源社区。在2016年，加入 CNCF，是仅次于 Kubernetes 的第二个项目。
-
-时序数据库
-
-TSDB 是专门用来存储随时间变化的数据，如股票价格、传感器数据等。时间序列（time-series）的是某个变量随时间变化的所有历史，而样本 （sample）指的是历史中该变量的瞬时值。
-
-
-时序数据一般有以下几个显著特点：
-
-- 每条数据必然自带时间戳，数据以时间排序
-- 不可变性（immutable）：一旦写入，基本不做修改或单条删除。（因为老化过期可以做删除）
-- 数据量大，一般要求支持PB级别。同时也要求高吞吐能力。
-- 高效的存储压缩效率，降低成本
-- 时序最核心的用途在于数据分析，包括降采样、数据插值和空间聚合计算等
-- 时序的唯一性：某一个时刻的某个指标只有一条数据（或点），即时出现多条数据也会被认为是同一条数据（或点）
-- 单条数据并不重要
-
-## 存储
-
-回到我们的主角 Prometheus， 它会将所有采集到的样本（sample）数据以时间序列（time-series）的方式保存在内存数据库中，并且定时保存到硬盘上。时间序列是按照时间戳和值的序列顺序存放的，每条time-series通过指标名称（metrics name）和一组标签集（labelset）命名。
-
-主流的 TSDB 包括了 InfluxDB、Prometheus、Kdb、Graphite、TimescaleDB、Apache Druid 等等。
-为了追求极致性能和极致成本，大家都在针对海量数据和使用场景，持续改进和优化数据的存储结构设计、各种高效索引机制、和查询效率。从单点技术或者关键技术上来讲，有趋同性和同质化的大趋势
+- **数据结构**：
+时序数据库一般采用 LSM-Tree，这是一种专为写密集型场景设计的存储结构，其原理是将数据先写入内存，待积累一定量后批量合并并写入磁盘。因此，时序数据库在写入吞吐量方面，通常优于常规数据库（基于 B+Tree）；
+- **数据保留策略**：时序数据具有明确的生命周期（监控数据只需要保留几天）。为防止存储空间无限膨胀，时序数据库通常支持自动化的数据保留策略。比如设置基于时间的保留规则，超过 7 天就会自动删除。
 
 
-prometheus-vs-victoriametrics[^1]
+Prometheus 服务端内置了强大的时序数据库（与 Prometheus 同名），“强大”并非空洞的描述，它在 DB-Engines 排行榜中常年稳居前三[^1]。该数据库提供了专为时序数据设计的查询语言 PromQL（Prometheus Query Language），可轻松实现指标的查询、聚合、过滤和计算等操作。掌握 PromQL 语法是指标可视化和告警处理的基础，笔者就不再详细介绍其语法细节了，具体可以参考 Prometheus 文档。
 
-||Prometheus| VictoriaMetrics | 
-|:--|:--|:--|
-|数据采集	 |基于拉动	|基于拉式和推式|
-|数据摄取	 |每秒高达 240,000 个样本|	每秒高达 360,000 个样本|
-|数据查询 |	每秒高达 80,000 次查询	|每秒高达 100,000 次查询|
-|内存使用情况	|高达 14GB RAM	|高达 4.3GB 的 RAM|
-|数据压缩	 |使用LZF压缩	| 使用 Snappy 压缩|
-|磁盘写入频率|	更频繁地将数据写入磁盘	|减少将数据写入磁盘的频率|
-|磁盘空间使用情况	|需要更多磁盘空间	|需要更少的磁盘空间|
-|查询语言	|PromQL	|MetricsQL（向后兼容 PromQL）|
+## 4. 指标的图形化和预警
 
-时序数据库排名
+采集和存储指标的最终目的是分析数据的趋势变化，预测业务需求（图形化），以及持续监控数据波动变化，及时发现问题（预警）。
 
-https://db-engines.com/en/ranking/time+series+dbms
+Prometheus 提供了基本的展示功能，但其图形界面相对简单，许多用户会将 Prometheus 与 Grafana 配合使用（这也是 Prometheus 官方推荐的组合方案）。图 9-5 展示了一个 Grafana 仪表板（Dashboard）。将指标数据可视化，能够更方便地从中发现规律。例如，趋势分析可以帮助判断服务 QPS 的增长趋势，从而预测何时需要扩容；对照分析则能对比新旧版本的 CPU、内存等资源消耗，评估性能差异；在故障分析方面，服务性能的波动、瓶颈或潜在问题也更加容易识别。
 
-## 生成报表
+:::center
+  ![](../assets/grafana-dashboard-english.png)<br/>
+  图 9-5 Grafana 的仪表盘
+:::
 
-Prometheus 定义了功能强大的 promQL，可以满足各种复杂的查询场景。
+除了图形化展示外，指标的另一个主要用途是预警。例如，当某个服务的 QPS 超过设定的阈值时，系统自动发送一封邮件通知工程师及时处理，这就是一种预警。Prometheus 提供了专门的 Alertmanager 组件，用来管理和通知 Prometheus 生成的预警信息。
 
-Grafana提供了对PromQL的完整支持，如下所示，通过Grafana添加Dashboard并且为该Dashboard添加一个类型为“Graph”的面板。 并在该面板的“Metrics”选项下通过PromQL查询需要可视化的数据：
+如下面的例子所示，Prometheus 根据预设的条件定期检查数据，一旦满足预警条件，Prometheus 触发预警并将其发送到 Alertmanager。
+```yaml
+// 定期使用 PromQL 语法检查过去 5 分钟内，某个被监控目标（instance）中指定服务（job）的 QPS 是否超过 1000。
+groups:
+  - name: example-alerts
+    rules:
+    - alert: HighQPS
+      expr: sum(rate(http_requests_total[5m])) by (instance, job) > 1000
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: "High QPS detected on instance {{ $labels.instance }}"
+        description: "Instance {{ $labels.instance }} (job {{ $labels.job }}) has had a QPS greater than 1000 for more than 5 minutes."
+```
 
-<div  align="center">
-	<img src="../assets/first_grafana_dashboard.png" width = "500"  align=center />
-</div>
+Alertmanager 接收到预警后，根据配置对预警进行分组（将相似标签的预警合并）、抑制（防止预警风暴发生）、静默（在维护期间，屏蔽预警）和路由（发送到短信、邮件、微信）处理。
 
-
-[^1]: 参见 https://last9.io/blog/prometheus-vs-victoriametrics/
+[^1]: https://db-engines.com/en/ranking/time+series+dbms

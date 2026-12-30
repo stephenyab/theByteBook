@@ -1,17 +1,21 @@
 # 作者
 
-码农
+软件工程师，上海
 
-熟悉低时延网络及大规模分布式系统的设计，对云原生领域略有研究。
+著作：
+- 《深入高可用系统原理与设计》，已出版！[【在京东购买】](https://item.jd.com/14531549.html)
+- 《创造智慧 - AI 系统的原理与实现》编写中
 
 ## 兴趣
 
 - Networking
-- Container、Service Mesh、Cloud、Infra..
+- Cloud、AI Infra、Container、Serverless...
 
 ## 公众号
 
-发一些我的闲唠叨，有兴趣的可以关注。
+发一些我的闲唠叨，闲得无聊可以关注。
 <div  align="left">
 	<img src="./assets/qrcode-v2.png" width = "250"  align=center />
 </div>
+
+

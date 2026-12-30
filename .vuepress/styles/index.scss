@@ -5,9 +5,12 @@
   	}
     
 }
-
-.custom-container .center  p {
+.custom-container .center {
       text-align: center;
+}
+
+.center {
+	text-align: center;
 }
 
 .custom-container {
@@ -16,3 +19,26 @@
     }
 }
 
+.page-nav,.page .page-meta,.page .theme-default-content {
+  max-width: 90%;
+}
+
+table {
+  width: 100%;
+  display: table;
+}
+
+@media print{
+  .navbar,
+  .sidebar,
+  .sidebar-mask,
+  .page-nav,
+  .page .page-meta,
+  .page-info {
+    display: none;
+  }
+  .page {
+    padding-left: inherit;
+  }
+
+}

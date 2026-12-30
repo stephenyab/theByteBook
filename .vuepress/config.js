@@ -3,12 +3,13 @@ import { defineUserConfig, defaultTheme } from 'vuepress';
 import { mdEnhancePlugin } from "vuepress-plugin-md-enhance";
 import { commentPlugin } from "vuepress-plugin-comment2";
 import { readingTimePlugin } from "vuepress-plugin-reading-time2";
+//import { webpackBundler } from '@vuepress/bundler-webpack'
 
 import { containerPlugin } from '@vuepress/plugin-container'
 
 export default defineUserConfig({
     lang: 'zh-CN',
-    title: '深入架构原理与实践',
+    title: '深入高可用系统原理与设计',
     description: '构建大规模高可用的分布式系统',
     head: [
         ['link', { rel: "shortcut icon", href: "/assets/favicon.ico" }],
@@ -25,6 +26,10 @@ export default defineUserConfig({
      `
  ]
     ],
+    /**bundler: webpackBundler({
+        postcss: {},
+        vue: {},
+      }),**/
     plugins: [
         mdEnhancePlugin({
           // 启用脚注
@@ -68,6 +73,7 @@ export default defineUserConfig({
             }
         ],
         sidebar: [
+        
             '/intro.md',
             '/noun.md',
             {
@@ -98,15 +104,15 @@ export default defineUserConfig({
                 ]
             },
             {
-                text: '第二章：构建”足够快“的网络服务',
+                text: '第二章：构建“足够快”的网络服务',
                 link: "/http/summary.md",
                 collapsable: false,
                 sidebarDepth: 1,
                 children: [
-                    '/network/latency.md',
                     '/http/latency.md',
+                    '/http/https-latency.md',
                     {
-                        text: '2.3 域名解析环节',
+                        text: '2.3 域名解析的原理与实践',
                         link:  '/http/dns.md',
        
                         children: [
@@ -114,108 +120,80 @@ export default defineUserConfig({
                             '/http/http-dns.md',
                         ]
                     },
+                    '/http/compress.md',
                     {
-                        text: '2.4 HTTP 请求优化',
-                        link:  '/http/http-performance.md',
-       
-                        children: [
-                            '/http/compress.md',
-                            '/http/protobuf.md',
-                        ]
-                    },
-                    {
-                        text: '2.5 HTTPS 原理及 SSL 优化',
+                        text: '2.5 HTTPS 加密原理与优化实践',
                         link:  '/http/https-summary.md',
                         children: [
                             '/http/https.md',
-                            '/http/ssl.md'
+                            '/http/ssl.md',
                         ]
                     },
-                    "/http/bbr.md",
+                    '/http/congestion-control.md',
                     '/http/Edge-Acceleration.md',
-
-                    {
-                        text: '2.8 使用 QUIC 协议',
-                        link:  '/http/http3.md',
-                        children: [
-                            '/http/quic.md',
-                            '/http/quic-performance.md'
-                        ]
-                    },
+                    '/http/quic.md',
+                    "/http/conclusion.md"
                 ]
             },
             {
-                text: '第三章：Linux 内核网络',
+                text: '第三章：深入 Linux 内核网络技术',
                 collapsable: true,
                 link: '/network/summary.md',
                 sidebarDepth: 2,
                 children: [
+                    '/network/network-layer.md',
                     '/network/networking.md',
                     {
-                        text: '3.2 Linux 内核网络框架',
+                        text: '3.3 Linux 内核网络框架',
                         link: "/network/linux-kernel-networking.md",
                         children: [
                             '/network/netfilter.md',
+                            '/network/iptables.md',
                             '/network/conntrack.md',
-                            '/network/XDP.md',
                         ]
                     },
                     {
-                        text: '3.3 内核参数优化实践',
-                        link: '/network/kernel-performance.md',
+                        text: '3.4 内核旁路技术',
+                        link: "/network/kernel-bypass.md",
                         children: [
-                            "/network/RSS.md",
-                            "/network/netstack-performance.md",
-                            '/network/kernel-bypass.md',
+                            '/network/DPDK.md',
+                            '/network/XDP.md',
+                            '/network/RDMA.md',
                         ]
                     },
                     {
-                        text: '3.4 Linux 网络虚拟化',
+                        text: '3.5 Linux 网络虚拟化技术',
                         link: "/network/linux-vritual-net.md",
                         children: [
                             "/network/network-namespace.md",
+                            "/network/tuntap.md",
                             "/network/virtual-nic.md",
                             "/network/linux-bridge.md",
-                            "/network/vxlan.md",
-                            "/network/macvlan.md",
+                            "/network/vxlan.md"
                         ]
                     },
                     
                     '/network/conclusion.md',
                 ]
             },
-            
-            {
-                text: '第四章：负载均衡概论',
+             {
+                text: '第四章：负载均衡与代理技术',
                 link: '/balance/summary.md',
                 collapsable: false,
                 sidebarDepth: 1,
                 children: [
                 '/balance/balance.md',
+                '/balance/balance-features.md',
                 '/balance/balance-topology.md',
-                {
-                    text: "4.3 四层负载均衡",
-                    link: '/balance/balance4.md',
-                    children: [
-                        '/balance/balance4-principle.md',
-                        '/balance/balance4-ha.md',
-                        '/balance/balance4-conclusion.md',    
-                    ]
-                },
-                {
-                    text: "4.4 七层负载均衡",
-                    link: '/balance/balance7.md',
-                    children: [
-                        '/balance/nginx-conf.md',
-                        '/balance/balancer7-feature.md',
-                    ]
-                },
-                '/balance/balance-algorithm.md',
+                '/balance/balance4.md',
+                '/balance/balance7.md',
+                '/balance/global-load-balancer.md',
                 '/balance/conclusion.md',
                 ]
             },
+            
             {
-                text: "第五章：分布式事务",
+                text: "第五章：数据一致性与分布式事务",
                 link: '/distributed-transaction/summary.md',
                 children: [
                     '/distributed-transaction/ACID.md',
@@ -226,28 +204,27 @@ export default defineUserConfig({
                         children: [
                             '/distributed-transaction/BASE.md',
                             '/distributed-transaction/TCC.md',
-                            '/distributed-transaction/Saga.md',
-                            '/distributed-transaction/idempotent.md',
+                            '/distributed-transaction/Saga.md'
                         ]
                     },
+                    '/distributed-transaction/idempotent.md',
                     '/distributed-transaction/conclusion.md'
                 ]
             },
             {
-                text: '第六章：分布式共识',
+                text: '第六章：分布式共识与算法',
                 collapsable: true,
                 link: '/consensus/summary.md',
                 sidebarDepth: 2,
                 children: [
                     '/consensus/consensus.md',
-                    '/consensus/The-Byzantine-General-Problem.md',
+                    '/consensus/Replicated-State-Machine.md',
                     {
                         text: "6.3 Paxos 算法",
                         link: '/consensus/Paxos.md',
                         children: [
                             '/consensus/Paxos-history.md',
                             '/consensus/Basic-Paxos.md',
-                            '/consensus/Multi-Paxos.md',
                         ]
                     },
                     {
@@ -263,44 +240,42 @@ export default defineUserConfig({
                 ]
             },
             {
-                text: '第七章：容器技术概论',
+                text: '第七章：容器编排技术',
                 link: '/container/summary.md',
                 collapsable: false,
                 sidebarDepth: 1,
                 children: [
-                    '/container/Container-Orchestration-Wars.md',
-                    '/container/API.md',
+                    '/container/borg-omega-k8s.md',
                     '/container/orchestration.md',
-                    '/container/image.md',
-                    '/container/runtime.md',
+                    '/container/image.md', 
+                     "/container/CRI.md",
+                    "/container/storage.md",
                     "/container/container-network.md",
-                    '/container/resource-limit.md',
-                    '/container/auto-scaling.md',
                     {
-                        text: '7.9 生产级kubernetes部署实践',
-                        link:'/container/k8s-deploy.md',
+                        text: '7.7 资源模型与编排调度',
                         collapsable: false,
                         sidebarDepth: 1,
+                        link: '/container/Resource-scheduling.md',
                         children: [
-                            '/container/k8s-deploy-prepare.md',
-                            '/container/k8s-deploy-tls.md',
-                             '/container/k8s-deploy-etcd.md',
-                            '/container/k8s-deploy-containerd.md',
-                            '/container/k8s-deploy-cilium.md',
+                            "/container/resource.md",
+                            "/container/Extended-Resource.md",
+                            "/container/kube-scheduler.md"
                         ]
                     },
+                    "/container/auto-scaling.md",
                     '/container/conclusion.md',
                 ]
             },
             {
-                text: '第八章：服务网格概论',
+                text: '第八章：服务网格技术',
                 collapsable: false,
                 sidebarDepth: 1,
                 link: '/ServiceMesh/summary.md',
                 children: [
                     '/ServiceMesh/What-is-ServiceMesh.md',
                     '/ServiceMesh/MicroService-history.md',
-                    '/ServiceMesh/ServiceMesh-and-Kubernetes.md',
+                    '/ServiceMesh/data-plane.md',
+                    '/ServiceMesh/control-plane.md',
                     '/ServiceMesh/overview.md',
                     '/ServiceMesh/The-future-of-ServiceMesh.md',
                     '/ServiceMesh/conclusion.md',
@@ -315,7 +290,7 @@ export default defineUserConfig({
                     "/observability/What-is-Observability.md",
                     "/observability/Observability-vs-Monitoring.md",
                     {
-                        text: "9.2 遥测数据分类",
+                        text: "9.3 遥测数据的分类与处理",
                         link: '/observability/signals.md',
                         children: [
                             '/observability/metrics.md',
@@ -330,16 +305,24 @@ export default defineUserConfig({
                 ]
             },
             {
-                text: '第十章：GitOps 的落地实践',
-                link: '/GitOps/summary.md',
+                text: '第十章：应用封装与交付',
+                link: '/application-centric/summary.md',
                 collapsable: false,
                 sidebarDepth: 1,
                 children: [
-                    '/GitOps/background.md',
-                    '/GitOps/what-is-GitOps.md',
-                    '/GitOps/secrets-management.md',
-                    '/GitOps/container-image-build.md',
-                    '/GitOps/AoneFlow.md'
+                    '/application-centric/application-centric.md',
+                    '/application-centric/Controller.md',
+                    {
+                        text: "10.3 从“封装配置”到“应用模型”",
+                        link: '/application-centric/app-model.md',
+                        children: [
+                            '/application-centric/Kustomize.md',
+                            '/application-centric/Helm.md',
+                            '/application-centric/Operator.md',
+                            '/application-centric/OAM.md',
+                        ]
+                    },
+                    '/application-centric/conclusion.md',
                 ]
             }
         ]
